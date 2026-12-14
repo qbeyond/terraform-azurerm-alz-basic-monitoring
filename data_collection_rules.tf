@@ -1,4 +1,10 @@
+moved {
+  from = azurerm_monitor_data_collection_rule.vm_insight
+  to   = azurerm_monitor_data_collection_rule.vm_insight[0]
+}
+
 resource "azurerm_monitor_data_collection_rule" "vm_insight" {
+  count                       = var.existing_vm_insights_dcr_id == null ? 1 : 0
   name                        = "dcr-prd-all-VmInsights-01"
   resource_group_name         = var.log_analytics_workspace.resource_group_name
   location                    = var.log_analytics_workspace.location

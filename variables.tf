@@ -21,6 +21,12 @@ variable "log_analytics_workspace" {
   DOC
 }
 
+variable "existing_vm_insights_dcr_id" {
+  type        = string
+  description = "Resource ID of an existing VM Insights DCR to reuse instead of creating one."
+  default     = null
+}
+
 variable "additional_queries" {
   type = map(object({
     query_path                        = optional(string)
