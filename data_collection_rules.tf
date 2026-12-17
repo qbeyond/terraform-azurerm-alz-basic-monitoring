@@ -145,7 +145,7 @@ resource "azurerm_monitor_data_collection_rule" "syslog_notice" {
     syslog {
       name           = "Syslog"
       streams        = ["Microsoft-Syslog"]
-      facility_names = ["lpr", "mail", "news", "syslog", "uucp", "local0", "local1", "local2", "local3", "local4", "local5", "local6", "local7", "ftp", "clock"]
+      facility_names = ["lpr", "mail", "news", "uucp", "local0", "local1", "local2", "local3", "local4", "local5", "local6", "local7", "ftp", "clock"]
       log_levels     = ["Notice"]
     }
   }

@@ -12,7 +12,8 @@ output "windows_dcr_ids" {
 
 output "linux_dcr_ids" {
   value = [
-    azurerm_monitor_data_collection_rule.syslog.id
+    azurerm_monitor_data_collection_rule.syslog.id,
+    azurerm_monitor_data_collection_rule.syslog_notice.id
   ]
   description = "Map of DCRs and their resource IDs that should be associated to linux VMs."
 }
