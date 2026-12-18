@@ -1,9 +1,16 @@
+# This is required for backward-compatible resource address migration in existing deployments.
+moved {
+  from = azurerm_monitor_data_collection_rule.vm_insight
+  to   = azurerm_monitor_data_collection_rule.vm_insight[0]
+}
+
 resource "azurerm_monitor_data_collection_rule" "vm_insight" {
-  name                        = "dcr-prd-all-VmInsights-01"
-  resource_group_name         = var.log_analytics_workspace.resource_group_name
-  location                    = var.log_analytics_workspace.location
-  tags                        = var.tags
-  description                 = "Central DCR to collect performance counter metrics and dependency agent data for azure monitor"
+  count               = var.create_vm_insights_dcr ? 1 : 0
+  name                = "dcr-prd-all-VmInsights-01"
+  resource_group_name = var.log_analytics_workspace.resource_group_name
+  location            = var.log_analytics_workspace.location
+  tags                = var.tags
+  description         = "Central DCR to collect performance counter metrics and dependency agent data for azure monitor"
 
   destinations {
     log_analytics {
@@ -45,12 +52,12 @@ resource "azurerm_monitor_data_collection_rule" "vm_insight" {
 }
 
 resource "azurerm_monitor_data_collection_rule" "event_log" {
-  name                        = "dcr-prd-win-EventLogBasic-01"
-  resource_group_name         = var.log_analytics_workspace.resource_group_name
-  location                    = var.log_analytics_workspace.location
-  kind                        = "Windows"
-  tags                        = var.tags
-  description                 = "Collects EventIDs 55 and 6008 from the EventLog"
+  name                = "dcr-prd-win-EventLogBasic-01"
+  resource_group_name = var.log_analytics_workspace.resource_group_name
+  location            = var.log_analytics_workspace.location
+  kind                = "Windows"
+  tags                = var.tags
+  description         = "Collects EventIDs 55 and 6008 from the EventLog"
 
 
   destinations {
@@ -84,12 +91,12 @@ resource "azurerm_monitor_data_collection_rule" "event_log" {
 }
 
 resource "azurerm_monitor_data_collection_rule" "syslog" {
-  name                        = "dcr-prd-ux-Syslog-01"
-  resource_group_name         = var.log_analytics_workspace.resource_group_name
-  location                    = var.log_analytics_workspace.location
-  kind                        = "Linux"
-  tags                        = var.tags
-  description                 = "Collect syslog data for monitoring - Loglevel Debug"
+  name                = "dcr-prd-ux-Syslog-01"
+  resource_group_name = var.log_analytics_workspace.resource_group_name
+  location            = var.log_analytics_workspace.location
+  kind                = "Linux"
+  tags                = var.tags
+  description         = "Collect syslog data for monitoring - Loglevel Debug"
 
 
   destinations {
@@ -120,12 +127,12 @@ resource "azurerm_monitor_data_collection_rule" "syslog" {
 
 
 resource "azurerm_monitor_data_collection_rule" "syslog_notice" {
-  name                        = "dcr-prd-ux-Syslog-02"
-  resource_group_name         = var.log_analytics_workspace.resource_group_name
-  location                    = var.log_analytics_workspace.location
-  kind                        = "Linux"
-  tags                        = var.tags
-  description                 = "Collect syslog data for monitoring - Loglevel Notice"
+  name                = "dcr-prd-ux-Syslog-02"
+  resource_group_name = var.log_analytics_workspace.resource_group_name
+  location            = var.log_analytics_workspace.location
+  kind                = "Linux"
+  tags                = var.tags
+  description         = "Collect syslog data for monitoring - Loglevel Notice"
 
 
   destinations {
@@ -139,7 +146,7 @@ resource "azurerm_monitor_data_collection_rule" "syslog_notice" {
     syslog {
       name           = "Syslog"
       streams        = ["Microsoft-Syslog"]
-      facility_names = ["lpr", "mail", "news", "syslog", "uucp", "local0", "local1", "local2", "local3", "local4", "local5", "local6", "local7", "ftp", "clock"]
+      facility_names = ["lpr", "mail", "news", "uucp", "local0", "local1", "local2", "local3", "local4", "local5", "local6", "local7", "ftp", "clock"]
       log_levels     = ["Notice"]
     }
   }
@@ -166,7 +173,7 @@ resource "azurerm_monitor_data_collection_rule" "additional_data_collection_rule
   destinations {
     dynamic "azure_monitor_metrics" {
       for_each = try(each.value.destinations.azure_monitor_metrics, null) != null ? [each.value.destinations.azure_monitor_metrics] : []
-      content { 
+      content {
         name = azure_monitor_metrics.value.name
       }
     }
@@ -334,8 +341,8 @@ resource "azurerm_monitor_data_collection_rule" "additional_data_collection_rule
   dynamic "data_flow" {
     for_each = each.value.data_flow
     content {
-      streams      = data_flow.value.streams
-      destinations = data_flow.value.destinations
+      streams            = data_flow.value.streams
+      destinations       = data_flow.value.destinations
       built_in_transform = try(data_flow.value.built_in_transform, null)
       output_stream      = try(data_flow.value.output_stream, null)
       transform_kql      = try(data_flow.value.transform_kql, null)
