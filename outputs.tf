@@ -19,8 +19,8 @@ output "linux_dcr_ids" {
 }
 
 output "vminsights_dcr_id" {
-  value       = var.existing_vm_insights_dcr_id != null ? var.existing_vm_insights_dcr_id : azurerm_monitor_data_collection_rule.vm_insight[0].id
-  description = "Resource ID of the VM-Insights DCR that should be associated with every VM."
+  value       = var.create_vm_insights_dcr ? azurerm_monitor_data_collection_rule.vm_insight[0].id : null
+  description = "Resource ID of the VM Insights DCR created by this module, or null when creation is disabled."
 }
 
 output "scheduled_query_rules_v2" {

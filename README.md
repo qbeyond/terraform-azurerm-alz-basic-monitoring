@@ -4,7 +4,7 @@
 
 ---
 
-Terraform module to deploy a basic Azure Monitor baseline for a Log Analytics Workspace, including Action Group, Scheduled Query Alerts, and built-in Data Collection Rules.
+Terraform module to deploy a basic Azure Monitor baseline for a Log Analytics Workspace, including an Action Group, Scheduled Query Alerts, and built-in Data Collection Rules.
 
 ## Overview
 
@@ -15,6 +15,120 @@ It focuses on:
 - Action Group email notifications
 - Built-in Data Collection Rules for VM Insights, Windows Event Logs, and Linux Syslog
 - Optional managed identities for alert rules
+- Optional additional Data Collection Rules
+
+The module declares Terraform `>= 1.5.0` and AzureRM `>= 3.100.0`. It has been successfully tested with AzureRM 4.x. This does not imply compatibility with every future AzureRM release. The unused AzAPI 1.x provider dependency has been removed.
+
+## VM Insights DCR creation
+
+The Boolean input `create_vm_insights_dcr` controls whether the module creates its own VM Insights DCR:
+
+| Configuration | Behavior |
+|---|---|
+| Variable omitted | Creates the VM Insights DCR |
+| `create_vm_insights_dcr = true` | Creates the VM Insights DCR |
+| `create_vm_insights_dcr = false` | Does not create the VM Insights DCR |
+
+The default is `true`, preserving the original standalone deployment behavior.
+
+Set `create_vm_insights_dcr = false` when another Terraform module, such as an Azure Landing Zone Management module, already manages the centralized VM Insights DCR.
+
+### Standalone deployment
+
+In a standalone deployment, omit the variable or set it explicitly:
+
+```hcl
+module "basic_monitoring" {
+  source = "git::https://github.com/qbeyond/terraform-azurerm-alz-basic-monitoring.git?ref=v1.2.0"
+
+  log_analytics_workspace = var.log_analytics_workspace
+  create_vm_insights_dcr  = true
+
+  active_services = {
+    managed_os = true
+  }
+
+  email_receivers = [
+    {
+      name          = "monitoring-team"
+      email_address = "monitoring@example.com"
+    }
+  ]
+
+  tags = var.tags
+}
+```
+
+`log_analytics_workspace` is the required object containing `id`, `name`, `resource_group_name`, `location`, and `workspace_id`.
+
+## Integration with Azure Verified Modules (AVM) Landing Zones
+
+AVM-based Landing Zones may already deploy a centralized Log Analytics Workspace, VM Insights DCR, Azure Monitor Agent, and Azure Policy-based DCR associations. The QBeyond module can reuse the Landing Zone workspace and monitoring resources without recreating the VM Insights DCR.
+
+```hcl
+module "basic_monitoring" {
+  source = "git::https://github.com/qbeyond/terraform-azurerm-alz-basic-monitoring.git?ref=v1.2.0"
+
+  log_analytics_workspace = local.avm_log_analytics_workspace
+  create_vm_insights_dcr  = false
+
+  active_services = {
+    managed_os = true
+  }
+
+  email_receivers = [
+    {
+      name          = "monitoring-team"
+      email_address = "monitoring@example.com"
+    }
+  ]
+
+  additional_data_collection_rules = {}
+  tags                              = var.tags
+}
+```
+
+In this configuration:
+
+- The existing ALZ Management AVM retains ownership of its VM Insights DCR.
+- QBeyond does not import or modify that DCR.
+- Existing Azure Policy assignments can continue managing Azure Monitor Agent deployment and DCR associations.
+- QBeyond continues creating monitoring alerts, the Windows Event DCR, Linux Syslog DCRs, and additional DCRs configured through `additional_data_collection_rules`.
+
+Disabling VM Insights DCR creation does not automatically configure Azure Policy assignments or DCR associations. Those associations must remain or be configured externally.
+
+## DCR responsibilities
+
+| DCR | Responsibility |
+|---|---|
+| VM Insights DCR | Created by QBeyond by default; optionally skipped in AVM environments |
+| Windows Event DCR | Created by QBeyond |
+| Linux Syslog-01 DCR | Created by QBeyond |
+| Linux Syslog-02 DCR | Created by QBeyond |
+| Additional DCRs | Created when configured with `additional_data_collection_rules` |
+
+The module does not automatically associate these DCRs with VMs. DCR associations must be managed externally, for example through Azure Policy.
+
+The module exposes:
+
+- `windows_dcr_ids`: the Windows Event DCR ID.
+- `linux_dcr_ids`: the Linux Syslog-01 and Syslog-02 DCR IDs.
+- `vminsights_dcr_id`: the module-created VM Insights DCR ID, or `null` when creation is disabled.
+- `scheduled_query_rules_v2`: the created Scheduled Query Alert V2 resources.
+- `action_group_id`: the created Action Group ID.
+
+When `create_vm_insights_dcr = true`, `vminsights_dcr_id` returns the created DCR resource ID. When `create_vm_insights_dcr = false`, it returns `null`. Callers using an existing AVM-managed DCR should obtain its ID from the owning AVM module or another authoritative source.
+
+## Terraform state compatibility
+
+The module contains a `moved` block that supports migrating the existing VM Insights resource address:
+
+- From `azurerm_monitor_data_collection_rule.vm_insight`
+- To `azurerm_monitor_data_collection_rule.vm_insight[0]`
+
+This migration preserves the existing standalone resource address and state ownership while introducing the conditional `count` argument.
+
+If an existing deployment changes from VM Insights DCR creation to reuse mode, review the Terraform plan carefully. Setting `create_vm_insights_dcr = false` disables configuration of the module-managed DCR and may propose deleting the existing module-managed resource. Disabling creation does not automatically remove a resource safely from Terraform state; use a separate migration procedure if the DCR must be preserved.
 
 > Note:
 > The content below is autogenerated by terraform-docs. Do not edit the section between the markers manually.
