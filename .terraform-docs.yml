@@ -39,6 +39,12 @@ content: |-
 
   # Usage
 
+  ## Example with AVM System Assigned Identity
+
+  ```hcl
+  {{ include "examples/AVM/system_assigned_identity/monitor.tf" }}
+  ```
+
   ## Example with AVM User Assigned Identity
 
   ```hcl

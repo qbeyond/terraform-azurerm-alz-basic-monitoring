@@ -19,6 +19,8 @@ It focuses on:
 
 The module declares Terraform `>= 1.5.0` and AzureRM `>= 3.100.0`. It has been successfully tested with AzureRM 4.x. This does not imply compatibility with every future AzureRM release. The unused AzAPI 1.x provider dependency has been removed.
 
+`log_analytics_workspace` is the required object containing `id`, `name`, `resource_group_name`, `location`, and `workspace_id`.
+
 ## VM Insights DCR creation
 
 The Boolean input `create_vm_insights_dcr` controls whether the module creates its own VM Insights DCR:
@@ -32,6 +34,14 @@ The Boolean input `create_vm_insights_dcr` controls whether the module creates i
 The default is `true`, preserving the original standalone deployment behavior.
 
 Set `create_vm_insights_dcr = false` when another Terraform module, such as an Azure Landing Zone Management module, already manages the centralized VM Insights DCR.
+
+| Configuration | Result |
+|---|---|
+| Variable omitted | Creates VM Insights DCR |
+| `create_vm_insights_dcr = true` | Creates VM Insights DCR |
+| `create_vm_insights_dcr = false` | Skips VM Insights DCR creation |
+
+The default is `true`.
 
 ### Standalone deployment
 
@@ -59,11 +69,67 @@ module "basic_monitoring" {
 }
 ```
 
-`log_analytics_workspace` is the required object containing `id`, `name`, `resource_group_name`, `location`, and `workspace_id`.
+Standalone and CAF deployments can create their own VM Insights DCR when required.
+
+When `create_vm_insights_dcr = true`, `vminsights_dcr_id` returns the created DCR resource ID. When it is `false`, the module skips creation and returns `null`.
+
+## Integration with Cloud Adoption Framework (CAF) Landing Zones
+
+CAF-based deployments require Azure Policy configuration to deploy monitoring agents and associate the required monitoring infrastructure. The Azure archetypes and policy definitions are maintained in the q.beyond
+[qbeyond/terraform-azurerm-archetype-lib](https://github.com/qbeyond/terraform-azurerm-archetype-lib) repository.
+
+The consuming CAF Landing Zone must assign the following policies:
+
+- `QBY-Deploy-VM-Monitoring`
+- `QBY-Deploy-AzureMonitorAgent`
+- `QBY-Deploy-DependencyAgent`
+
+These policy assignments are responsible for the monitoring onboarding architecture:
+
+- `QBY-Deploy-VM-Monitoring` contributes to Virtual Machine monitoring onboarding.
+- `QBY-Deploy-AzureMonitorAgent` contributes to deployment of the Azure Monitor Agent.
+- `QBY-Deploy-DependencyAgent` contributes to deployment of the Dependency Agent.
+
+Together with the configured workspace and DCRs, these policies support monitoring data collection for eligible resources and integration with the QBeyond Basic Monitoring module. The module does not deploy or assign these CAF policies automatically; the consuming CAF Landing Zone must configure assignments, scopes, permissions, and remediation.
 
 ## Integration with Azure Verified Modules (AVM) Landing Zones
 
 AVM-based Landing Zones may already deploy a centralized Log Analytics Workspace, VM Insights DCR, Azure Monitor Agent, and Azure Policy-based DCR associations. The QBeyond module can reuse the Landing Zone workspace and monitoring resources without recreating the VM Insights DCR.
+
+The consuming AVM Landing Zone may also provide managed identities and Azure Policy governance. The QBeyond module integrates with those existing resources rather than duplicating them.
+
+### Required Microsoft ALZ monitoring policies
+
+The consuming AVM Landing Zone must configure the existing Microsoft ALZ monitoring assignments:
+
+- `Deploy-VM-Monitoring` for Azure Virtual Machines
+- `Deploy-VMSS-Monitoring` for Virtual Machine Scale Sets
+- `Deploy-vmHybr-Monitoring` for Azure Arc-enabled or hybrid servers
+
+These assignments form part of the monitoring onboarding architecture. They are not automatically created by the QBeyond module.
+
+### Required q.beyond AVM monitoring policies
+
+The AVM integration additionally requires the following q.beyond policy assignments, maintained in
+[qbeyond/terraform-azurerm-avm-lib-policies-alz](https://github.com/qbeyond/terraform-azurerm-avm-lib-policies-alz):
+
+- `QBY-Assoc-Syslog01`
+- `QBY-Assoc-Syslog02`
+- `QBY-Assoc-WinEvent`
+
+The intended policy-to-DCR mapping is:
+
+| Policy assignment | Data Collection Rule |
+|---|---|
+| `QBY-Assoc-WinEvent` | `dcr-prd-win-EventLogBasic-01` |
+| `QBY-Assoc-Syslog01` | `dcr-prd-ux-Syslog-01` |
+| `QBY-Assoc-Syslog02` | `dcr-prd-ux-Syslog-02` |
+
+The module creates these DCRs. The AVM Landing Zone manages the corresponding policy assignments and must provide each assignment with the correct DCR resource ID. Assignment scopes, permissions, and remediation requirements remain responsibilities of the consuming Landing Zone. The module itself does not create DCR associations.
+
+### Reuse existing AVM resources
+
+In an AVM deployment, configure `create_vm_insights_dcr = false` to prevent duplicate creation of the VM Insights DCR:
 
 ```hcl
 module "basic_monitoring" {
@@ -97,7 +163,117 @@ In this configuration:
 
 Disabling VM Insights DCR creation does not automatically configure Azure Policy assignments or DCR associations. Those associations must remain or be configured externally.
 
-## DCR responsibilities
+### Realistic AVM Terraform example
+
+The following example reuses a Management AVM Log Analytics Workspace and an existing user-assigned managed identity. It assigns both Log Analytics Reader access to the workspace and Reader access at the root Management Group, disables duplicate VM Insights DCR creation, and preserves the RBAC dependencies.
+
+```hcl
+module "monitoring_umi" {
+  source = "git::https://github.com/qbeyond/terraform-azurerm-alz-basic-monitoring.git?ref=v1.2.0"
+
+  count = var.management_resources_enabled ? 1 : 0
+
+  providers = {
+    azurerm = azurerm.management
+  }
+
+  log_analytics_workspace = {
+    id                  = module.management_resources[0].log_analytics_workspace.id
+    name                = module.management_resources[0].log_analytics_workspace.name
+    resource_group_name = module.management_resources[0].resource_group.name
+    location            = module.config.outputs.management_resource_settings.location
+    workspace_id        = module.management_resources[0].log_analytics_workspace.workspace_id
+  }
+
+  create_vm_insights_dcr = false
+  tags                   = local.management_tags
+
+  active_services = {
+    active_directory = true
+    managed_os       = true
+    mssql            = true
+  }
+
+  email_receivers = var.monitoring_email_receivers
+
+  alert_rule_identity = {
+    type         = "UserAssigned"
+    identity_ids = [module.management_resources[0].user_assigned_identity_ids["ama"].id]
+  }
+
+  depends_on = [
+    azurerm_role_assignment.alert_monitoring_log_reader,
+    azurerm_role_assignment.alert_monitoring_reader
+  ]
+}
+
+data "azurerm_user_assigned_identity" "ama" {
+  count    = var.management_resources_enabled ? 1 : 0
+  provider = azurerm.management
+
+  name = basename(
+    module.management_resources[0].user_assigned_identity_ids["ama"].id
+  )
+
+  resource_group_name = module.management_resources[0].resource_group.name
+}
+
+resource "azurerm_role_assignment" "alert_monitoring_log_reader" {
+  count                = var.management_resources_enabled ? 1 : 0
+  provider             = azurerm.management
+  scope                = module.management_resources[0].log_analytics_workspace.id
+  role_definition_name = "Log Analytics Reader"
+  principal_id         = data.azurerm_user_assigned_identity.ama[0].principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+resource "azurerm_role_assignment" "alert_monitoring_reader" {
+  count                = var.management_resources_enabled ? 1 : 0
+  provider             = azurerm.management
+  scope                = data.azurerm_management_group.root.id
+  role_definition_name = "Reader"
+  principal_id         = data.azurerm_user_assigned_identity.ama[0].principal_id
+  principal_type       = "ServicePrincipal"
+}
+```
+
+This example assumes the consuming root module already defines `module.management_resources`, `module.config`, `azurerm.management`, `data.azurerm_management_group.root`, `var.management_resources_enabled`, `local.management_tags`, and `var.monitoring_email_receivers`. These are not universal AVM interfaces; they belong to this example's root-module architecture.
+
+Email receivers use the existing variable structure:
+
+```hcl
+variable "monitoring_email_receivers" {
+  description = "Approved email receivers for the QBeyond Basic Monitoring action group. An empty list leaves email notifications unconfigured."
+
+  type = list(object({
+    name                    = string
+    email_address           = string
+    use_common_alert_schema = optional(bool, true)
+  }))
+
+  default = []
+}
+```
+
+Addresses in examples should be treated as placeholders. Approved recipients must be configured before notifications are enabled.
+
+## Resource ownership and DCR responsibilities
+
+### CAF integration
+
+- CAF archetypes and policies manage monitoring onboarding.
+- QBeyond Basic Monitoring provides alerting and DCR definitions.
+- DCR associations and agent deployment depend on the configured CAF policies.
+
+### AVM integration
+
+- Management AVM: owns the centralized Log Analytics Workspace and existing management monitoring infrastructure.
+- Existing VM Insights DCR: remains owned by the Management AVM when `create_vm_insights_dcr = false`.
+- Microsoft ALZ monitoring policies: support onboarding for Azure VMs, VMSS, and hybrid resources.
+- q.beyond AVM policies: support associations for Windows Event, Linux Syslog-01, and Linux Syslog-02 DCRs.
+- QBeyond Basic Monitoring: creates Scheduled Query Alerts, the Action Group, the Windows Event DCR, Linux Syslog DCRs, and additional configured DCRs.
+
+Defining a DCR does not automatically associate it with a monitored machine.
 
 | DCR | Responsibility |
 |---|---|
