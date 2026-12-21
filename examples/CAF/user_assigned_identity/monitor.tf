@@ -9,7 +9,6 @@ locals {
   tags = {
     environment = "prd"
   }
-
 }
 
 # CAF Module Outputs
@@ -26,15 +25,35 @@ locals {
   }
 }
 
-module "monitoring" {
-  source = "./modules/monitoring"
+resource "azurerm_user_assigned_identity" "monitoring_umi" {
+  name                = "umi-prd-ManagementMonitoring-01"
+  location            = local.default_location
+  resource_group_name = local.rg_output.name
+}
+
+resource "azurerm_role_assignment" "alert_monitoring_log_reader" {
+  scope                = data.azurerm_subscription.current.id
+  role_definition_name = "Log Analytics Reader"
+  principal_id         = azurerm_user_assigned_identity.monitoring_umi.principal_id
+}
+
+resource "azurerm_role_assignment" "alert_monitoring_reader" {
+  scope                = data.azurerm_subscription.current.id
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.monitoring_umi.principal_id
+}
+
+module "alz-basic-monitoring" {
+  source  = "qbeyond/alz-basic-monitoring/azurerm"
+  version = "1.2.0"
 
   log_analytics_workspace = local.law_output
   tags                    = local.tags
   active_services         = local.active_services
   
   alert_rule_identity = {
-    type = "SystemAssigned"
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.monitoring_umi.principal_id] # umi-prd-ManagementMonitoring-01 (Object ID)
   }
 
   email_receivers = [
@@ -43,29 +62,4 @@ module "monitoring" {
       email_address = "it@business.com"
     }
   ]
-
-  additional_queries = {
-    "alr-prd-unix_heartbeat_time_generated-01" : {
-      description                       = "Alert when filesystem of Windows runs out of space"
-      query_path                        = "${path.module}/queries/unix_heartbeat_time_generated.kusto"
-      time_window                       = "P2D"
-      frequency                         = "PT5M"
-      query_time_range_override         = "P2D"
-      mute_actions_after_alert_duration = "P1D"
-    }
-  }
-}
-
-resource "azurerm_role_assignment" "monitoring_law_reader" {
-  for_each             = module.monitor.scheduled_query_rules_v2
-  scope                = local.law_output.id
-  role_definition_name = "Log Analytics Reader"
-  principal_id         = try(each.value.identity[0].principal_id, null)
-}
-
-resource "azurerm_role_assignment" "monitoring_reader" {
-  for_each             = module.monitor.scheduled_query_rules_v2
-  scope                = local.law_output.id
-  role_definition_name = "Reader"
-  principal_id         = try(each.value.identity[0].principal_id, null)
 }

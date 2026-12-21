@@ -39,16 +39,28 @@ content: |-
 
   # Usage
 
-  ## Example with System Assigned Identity
+  ## Example with AVM System Assigned Identity
 
   ```hcl
-  {{ include "examples/basic/system_assigned_identity/monitor.tf" }}
+  {{ include "examples/AVM/system_assigned_identity/monitor.tf" }}
   ```
 
-  ## Example with User Assigned Identity
+  ## Example with AVM User Assigned Identity
 
   ```hcl
-  {{ include "examples/basic/user_assigned_identity/monitor.tf" }}
+  {{ include "examples/AVM/user_assigned_identity/monitor.tf" }}
+  ```
+
+  ## Example with CAF System Assigned Identity
+
+  ```hcl
+  {{ include "examples/CAF/system_assigned_identity/monitor.tf" }}
+  ```
+
+  ## Example with CAF User Assigned Identity
+
+  ```hcl
+  {{ include "examples/CAF/user_assigned_identity/monitor.tf" }}
   ```
 
   {{ .Requirements }}
