@@ -3,8 +3,9 @@
 # AVM + System-Assigned Managed Identity
 ############################################
 
-module "monitoring_smi" {
-  source = "./modules/monitoring"
+module "alz-basic-monitoring" {
+  source  = "qbeyond/alz-basic-monitoring/azurerm"
+  version = "1.2.0"
 
   providers = {
     azurerm = azurerm.management
@@ -62,7 +63,7 @@ module "monitoring_smi" {
 
 resource "azurerm_role_assignment" "monitoring_smi_log_reader" {
   provider             = azurerm.management
-  for_each             = module.monitoring_smi.scheduled_query_rules_v2
+  for_each             = module.alz-basic-monitoring.scheduled_query_rules_v2
   scope                = module.management_resources[0].log_analytics_workspace.id
   role_definition_name = "Log Analytics Reader"
   principal_id         = each.value.identity[0].principal_id
@@ -77,7 +78,7 @@ resource "azurerm_role_assignment" "monitoring_smi_log_reader" {
 
 resource "azurerm_role_assignment" "monitoring_smi_reader" {
   provider             = azurerm.management
-  for_each             = module.monitoring_smi.scheduled_query_rules_v2
+  for_each             = module.alz-basic-monitoring.scheduled_query_rules_v2
   scope                = data.azurerm_management_group.root.id
   role_definition_name = "Reader"
   principal_id         = each.value.identity[0].principal_id

@@ -49,8 +49,9 @@ resource "azurerm_role_assignment" "alert_monitoring_reader" {
 # QBeyond Basic Monitoring
 ############################################
 
-module "monitoring_umi" {
-  source = "./modules/monitoring"
+module "alz-basic-monitoring" {
+  source  = "qbeyond/alz-basic-monitoring/azurerm"
+  version = "1.2.0"
 
   providers = {
     azurerm = azurerm.management

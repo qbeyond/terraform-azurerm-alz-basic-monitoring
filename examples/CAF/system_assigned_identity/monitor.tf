@@ -26,8 +26,9 @@ locals {
   }
 }
 
-module "monitoring" {
-  source = "./modules/monitoring"
+module "alz-basic-monitoring" {
+  source  = "qbeyond/alz-basic-monitoring/azurerm"
+  version = "1.2.0"
 
   log_analytics_workspace = local.law_output
   tags                    = local.tags
@@ -57,14 +58,14 @@ module "monitoring" {
 }
 
 resource "azurerm_role_assignment" "monitoring_law_reader" {
-  for_each             = module.monitor.scheduled_query_rules_v2
+  for_each             = module.alz-basic-monitoring.scheduled_query_rules_v2
   scope                = local.law_output.id
   role_definition_name = "Log Analytics Reader"
   principal_id         = try(each.value.identity[0].principal_id, null)
 }
 
 resource "azurerm_role_assignment" "monitoring_reader" {
-  for_each             = module.monitor.scheduled_query_rules_v2
+  for_each             = module.alz-basic-monitoring.scheduled_query_rules_v2
   scope                = local.law_output.id
   role_definition_name = "Reader"
   principal_id         = try(each.value.identity[0].principal_id, null)

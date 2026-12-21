@@ -35,21 +35,13 @@ The default is `true`, preserving the original standalone deployment behavior.
 
 Set `create_vm_insights_dcr = false` when another Terraform module, such as an Azure Landing Zone Management module, already manages the centralized VM Insights DCR.
 
-| Configuration | Result |
-|---|---|
-| Variable omitted | Creates VM Insights DCR |
-| `create_vm_insights_dcr = true` | Creates VM Insights DCR |
-| `create_vm_insights_dcr = false` | Skips VM Insights DCR creation |
-
-The default is `true`.
-
 ### Standalone deployment
 
 In a standalone deployment, omit the variable or set it explicitly:
 
 ```hcl
-module "basic_monitoring" {
-  source = "git::https://github.com/qbeyond/terraform-azurerm-alz-basic-monitoring.git?ref=v1.2.0"
+module "alz-basic-monitoring" {
+  source  = "qbeyond/alz-basic-monitoring/azurerm"
 
   log_analytics_workspace = var.log_analytics_workspace
   create_vm_insights_dcr  = true
@@ -75,38 +67,93 @@ When `create_vm_insights_dcr = true`, `vminsights_dcr_id` returns the created DC
 
 ## Integration with Cloud Adoption Framework (CAF) Landing Zones
 
-CAF-based deployments require Azure Policy configuration to deploy monitoring agents and associate the required monitoring infrastructure. The Azure archetypes and policy definitions are maintained in the q.beyond
-[qbeyond/terraform-azurerm-archetype-lib](https://github.com/qbeyond/terraform-azurerm-archetype-lib) repository.
+CAF-based deployments require Azure Policy configuration to deploy monitoring agents and associate the required monitoring infrastructure. The Azure archetypes and policy resources are maintained in [qbeyond/terraform-azurerm-archetype-lib](https://github.com/qbeyond/terraform-azurerm-archetype-lib).
 
-The consuming CAF Landing Zone must assign the following policies:
+### Required CAF policy resources
 
-- `QBY-Deploy-VM-Monitoring`
-- `QBY-Deploy-AzureMonitorAgent`
-- `QBY-Deploy-DependencyAgent`
+| Policy resource | Azure Policy resource type |
+|---|---|
+| `QBY-Deploy-AzureMonitorAgent` | `policyDefinitions` |
+| `QBY-Deploy-DependencyAgent` | `policyDefinitions` |
+| `QBY-Deploy-VM-Monitoring` | `policySetDefinitions` |
+| `QBY-Deploy-VM-Monitoring` | `policyAssignments` |
 
-These policy assignments are responsible for the monitoring onboarding architecture:
+`QBY-Deploy-VM-Monitoring` represents two distinct Azure Policy resources:
 
-- `QBY-Deploy-VM-Monitoring` contributes to Virtual Machine monitoring onboarding.
-- `QBY-Deploy-AzureMonitorAgent` contributes to deployment of the Azure Monitor Agent.
-- `QBY-Deploy-DependencyAgent` contributes to deployment of the Dependency Agent.
+- The policy set definition is an initiative that groups the Azure Monitor Agent, Dependency Agent, VM Insights DCR association, and supporting policies.
+- The policy assignment assigns that initiative to an Azure scope.
 
-Together with the configured workspace and DCRs, these policies support monitoring data collection for eligible resources and integration with the QBeyond Basic Monitoring module. The module does not deploy or assign these CAF policies automatically; the consuming CAF Landing Zone must configure assignments, scopes, permissions, and remediation.
+### CAF monitoring responsibilities
+
+- `QBY-Deploy-AzureMonitorAgent` deploys the Azure Monitor Agent extension on eligible Windows and Linux virtual machines, Virtual Machine Scale Sets, and Azure Arc-enabled machines.
+- `QBY-Deploy-DependencyAgent` deploys the Dependency Agent extension on eligible Windows and Linux virtual machines, Virtual Machine Scale Sets, and Azure Arc-enabled machines.
+- `QBY-Deploy-VM-Monitoring` policy set definition groups the relevant monitoring policies and passes the VM Insights DCR resource ID and effect to the association policies.
+- `QBY-Deploy-VM-Monitoring` policy assignment assigns the monitoring initiative to the intended Azure scope.
+
+Deploying the Azure Monitor Agent or Dependency Agent does not automatically associate a VM with a DCR. The CAF policy set definition does include built-in VM Insights DCR association policies for Linux and Windows machines, using the `vmInsightsDcrId` assignment parameter. The consuming CAF Landing Zone must configure the assignment parameter with the correct VM Insights DCR resource ID and DeployIfNotExists effect.
+
+The QBeyond module does not create or assign these CAF policies. The consuming CAF Landing Zone remains responsible for assignment scopes, managed identity permissions, remediation, and the DCR association configuration.
 
 ## Integration with Azure Verified Modules (AVM) Landing Zones
 
-AVM-based Landing Zones may already deploy a centralized Log Analytics Workspace, VM Insights DCR, Azure Monitor Agent, and Azure Policy-based DCR associations. The QBeyond module can reuse the Landing Zone workspace and monitoring resources without recreating the VM Insights DCR.
+AVM-based Landing Zones commonly deploy centralized monitoring infrastructure through the Management AVM. This can include a Log Analytics Workspace, VM Insights DCR, Azure Monitor Agent identity, Azure Policy monitoring assignments, and VM Insights DCR associations. The QBeyond module can reuse this infrastructure without recreating it.
 
 The consuming AVM Landing Zone may also provide managed identities and Azure Policy governance. The QBeyond module integrates with those existing resources rather than duplicating them.
 
-### Required Microsoft ALZ monitoring policies
+### Required Microsoft ALZ monitoring policy assignments
 
-The consuming AVM Landing Zone must configure the existing Microsoft ALZ monitoring assignments:
+The consuming AVM Landing Zone must configure these existing Microsoft ALZ monitoring assignments:
 
-- `Deploy-VM-Monitoring` for Azure Virtual Machines
-- `Deploy-VMSS-Monitoring` for Virtual Machine Scale Sets
-- `Deploy-vmHybr-Monitoring` for Azure Arc-enabled or hybrid servers
+| Policy assignment | Intended coverage |
+|---|---|
+| `Deploy-VM-Monitoring` | Azure Virtual Machines |
+| `Deploy-VMSS-Monitoring` | Virtual Machine Scale Sets |
+| `Deploy-vmHybr-Monitoring` | Azure Arc-enabled or hybrid servers |
 
-These assignments form part of the monitoring onboarding architecture. They are not automatically created by the QBeyond module.
+These assignments are part of the consuming Landing Zone's Azure Policy governance. They are not automatically created by the QBeyond module.
+
+The relevant monitoring initiatives must be configured with the correct existing VM Insights DCR resource ID. The assignment names alone do not guarantee that the expected DCR is associated.
+
+### VM Insights DCR Association and Azure Monitor Agent Onboarding
+
+Azure Monitor Agent, the VM Insights DCR, and the DCR association are separate responsibilities:
+
+- The Management AVM creates the centralized VM Insights DCR.
+- Azure Policy receives the existing DCR resource ID through `dcrResourceId` and evaluates eligible machines in the assignment scope.
+- DeployIfNotExists policies deploy missing monitoring components and create DCR associations.
+- AMA uses the associated DCR to determine which telemetry to collect.
+- Monitoring data is sent to the configured Log Analytics Workspace.
+
+The process is:
+
+1. The Management AVM creates or owns the VM Insights DCR.
+2. The monitoring initiative receives that DCR resource ID through its assignment parameters.
+3. Azure Policy evaluates eligible machines.
+4. DeployIfNotExists policies deploy missing AMA components and DCR associations.
+5. Existing machines may require Azure Policy remediation after assignment.
+
+AMA does not automatically create DCR associations. An association must be created by Azure Policy or another authorized deployment mechanism.
+
+For the AVM `Deploy-VM-Monitoring` assignment, the relevant implementation parameters include:
+
+| Parameter | Example | Purpose |
+|---|---|---|
+| `bringYourOwnUserAssignedManagedIdentity` | `true` | Reuse an existing user-assigned managed identity |
+| `restrictBringYourOwnUserAssignedIdentityToSubscription` | `false` | Permit a cross-subscription identity configuration, subject to permissions |
+| `userAssignedIdentityResourceId` | `"<existing-AMA-identity-resource-id>"` | Identify the managed identity |
+| `dcrResourceId` | `"<existing-vm-insights-dcr-resource-id>"` | Identify the VM Insights DCR to associate |
+| `enableProcessesAndDependencies` | `true` | Legacy dependency-monitoring parameter |
+| `scopeToSupportedImages` | `false` | Configure supported-image filtering behavior |
+| `effect` | `DeployIfNotExists` | Enable deployment of missing monitoring components |
+
+The following mapping highlights the two critical parameters:
+
+```hcl
+dcrResourceId = "<existing-vm-insights-dcr-resource-id>"
+effect        = "DeployIfNotExists"
+```
+
+These are illustrative parameter values, not a complete policy assignment. Exact parameters depend on the selected initiative version. Legacy parameters such as `enableProcessesAndDependencies` are not mandatory for new deployments. The DeployIfNotExists effect requires appropriate assignment identity permissions and may require remediation for existing machines.
 
 ### Required q.beyond AVM monitoring policies
 
@@ -132,11 +179,11 @@ The module creates these DCRs. The AVM Landing Zone manages the corresponding po
 In an AVM deployment, configure `create_vm_insights_dcr = false` to prevent duplicate creation of the VM Insights DCR:
 
 ```hcl
-module "basic_monitoring" {
-  source = "git::https://github.com/qbeyond/terraform-azurerm-alz-basic-monitoring.git?ref=v1.2.0"
+module "alz-basic-monitoring" {
+  source  = "qbeyond/alz-basic-monitoring/azurerm"
 
-  log_analytics_workspace = local.avm_log_analytics_workspace
-  create_vm_insights_dcr  = false
+  log_analytics_workspace = var.log_analytics_workspace
+  create_vm_insights_dcr  = true
 
   active_services = {
     managed_os = true
@@ -150,7 +197,7 @@ module "basic_monitoring" {
   ]
 
   additional_data_collection_rules = {}
-  tags                              = var.tags
+  tags = var.tags
 }
 ```
 
@@ -168,8 +215,8 @@ Disabling VM Insights DCR creation does not automatically configure Azure Policy
 The following example reuses a Management AVM Log Analytics Workspace and an existing user-assigned managed identity. It assigns both Log Analytics Reader access to the workspace and Reader access at the root Management Group, disables duplicate VM Insights DCR creation, and preserves the RBAC dependencies.
 
 ```hcl
-module "monitoring_umi" {
-  source = "git::https://github.com/qbeyond/terraform-azurerm-alz-basic-monitoring.git?ref=v1.2.0"
+module "alz-basic-monitoring" {
+  source  = "qbeyond/alz-basic-monitoring/azurerm"
 
   count = var.management_resources_enabled ? 1 : 0
 

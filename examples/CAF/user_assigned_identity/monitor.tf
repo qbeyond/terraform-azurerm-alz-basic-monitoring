@@ -43,8 +43,9 @@ resource "azurerm_role_assignment" "alert_monitoring_reader" {
   principal_id         = azurerm_user_assigned_identity.monitoring_umi.principal_id
 }
 
-module "monitoring" {
-  source = "./modules/monitoring"
+module "alz-basic-monitoring" {
+  source  = "qbeyond/alz-basic-monitoring/azurerm"
+  version = "1.2.0"
 
   log_analytics_workspace = local.law_output
   tags                    = local.tags
